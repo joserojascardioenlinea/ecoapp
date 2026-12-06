@@ -1,13 +1,33 @@
-import React, { useState, useMemo } from 'react';
-import { ChevronDown, ChevronUp, User, Activity, Clipboard, FileText, Check, Building2 } from 'lucide-react';
+import { useState, useMemo, type ReactNode, type ChangeEvent } from 'react';
+import { ChevronDown, ChevronUp, User, Clipboard, FileText, Check, Building2 } from 'lucide-react';
+import {
+  generarMediciones,
+  generarConclusiones,
+  generarInformeTexto,
+  num,
+  type Paciente,
+  type Valores,
+} from './utils/reporteEco';
 
-const Card = ({ children, className = '' }) => (
+type CentroId = 'HHHA' | 'REDSALUD';
+
+const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
   <div className={`bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden ${className}`}>
     {children}
   </div>
 );
 
-const Accordion = ({ title, isOpen, onToggle, children }) => (
+const Accordion = ({
+  title,
+  isOpen,
+  onToggle,
+  children,
+}: {
+  title: string;
+  isOpen: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) => (
   <div className="border-b border-slate-100 last:border-0">
     <button
       onClick={onToggle}
@@ -20,7 +40,21 @@ const Accordion = ({ title, isOpen, onToggle, children }) => (
   </div>
 );
 
-const InputGroup = ({ label, unit, value, onChange, type = "number", placeholder = "" }) => (
+const InputGroup = ({
+  label,
+  unit,
+  value,
+  onChange,
+  type = "number",
+  placeholder = "",
+}: {
+  label: string;
+  unit?: string;
+  value: string;
+  onChange: (e: ChangeEvent<HTMLInputElement>) => void;
+  type?: string;
+  placeholder?: string;
+}) => (
   <div>
     <label className="block text-[11px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">{label}</label>
     <div className="relative">
@@ -41,13 +75,13 @@ const InputGroup = ({ label, unit, value, onChange, type = "number", placeholder
 );
 
 export default function App() {
-  const [centro, setCentro] = useState('HHHA');
+  const [centro, setCentro] = useState<CentroId>('HHHA');
 
-  const [patient, setPatient] = useState({
+  const [patient, setPatient] = useState<Paciente>({
     nombre: '', edad: '', sexo: 'MASCULINO', peso: '', talla: '', bsa: 0
   });
 
-  const [measures, setMeasures] = useState({
+  const [measures, setMeasures] = useState<Valores>({
     // 1. VI
     dtdvi: '', dtsvi: '', siv: '', pp: '', vfd: '', vfs: '',
     // 2. VD
@@ -79,15 +113,17 @@ export default function App() {
 
   const [copied, setCopied] = useState(false);
 
-  const toggleSection = (section) => {
+  const toggleSection = (section: keyof typeof openSections) => {
     setOpenSections(prev => ({ ...prev, [section]: !prev[section] }));
   };
 
-  const updatePatient = (field, value) => {
+  const updatePatient = <K extends keyof Paciente>(field: K, value: Paciente[K]) => {
     setPatient(prev => {
       const updated = { ...prev, [field]: value };
-      if (updated.peso && updated.talla) {
-        updated.bsa = Math.sqrt((parseFloat(updated.peso) * parseFloat(updated.talla)) / 3600).toFixed(2);
+      const peso = num(updated.peso);
+      const talla = num(updated.talla);
+      if (!Number.isNaN(peso) && !Number.isNaN(talla)) {
+        updated.bsa = Number(Math.sqrt((peso * talla) / 3600).toFixed(2));
       } else {
         updated.bsa = 0;
       }
@@ -95,257 +131,26 @@ export default function App() {
     });
   };
 
-  const updateMeasure = (field, value) => {
+  const updateMeasure = <K extends keyof Valores>(field: K, value: Valores[K]) => {
     setMeasures(prev => ({ ...prev, [field]: value }));
   };
 
-  const configCentro = {
+  const configCentro: Record<CentroId, { nombre: string; logo: string }> = {
     HHHA: { nombre: 'Hospital Dr. Hernán Henríquez Aravena', logo: '/HHHA logo.jpg' },
     REDSALUD: { nombre: 'Clínica Mayor - Redsalud', logo: '/logo redsalud.png' }
   };
 
-  const reportLines = useMemo(() => {
-    let lines = [];
-    const bsa = parseFloat(patient.bsa);
-    const isMale = patient.sexo === 'MASCULINO';
+  const medicionesLines = useMemo(
+    () => generarMediciones(patient, measures),
+    [patient, measures]
+  );
 
-    // === 1. VENTRÍCULO IZQUIERDO ===
-    const dtdvi = parseFloat(measures.dtdvi);
-    const dtsvi = parseFloat(measures.dtsvi);
-    const siv = parseFloat(measures.siv);
-    const pp = parseFloat(measures.pp);
-    const vfd = parseFloat(measures.vfd);
-    const vfs = parseFloat(measures.vfs);
+  const conclusionesLines = useMemo(
+    () => generarConclusiones(patient, measures),
+    [patient, measures]
+  );
 
-    let viReport = "- Ventrículo Izquierdo: ";
-    let hasViData = false;
-
-    if (dtdvi) {
-      hasViData = true;
-      viReport += `Diámetros cavitarios ${dtdvi > (isMale ? 58 : 52) ? 'dilatados' : 'normales'}. `;
-    }
-    
-    if (dtdvi && dtsvi) {
-      const fa = ((dtdvi - dtsvi) / dtdvi) * 100;
-      viReport += `Fracción de acortamiento: ${fa.toFixed(0)}%. `;
-    }
-    if (vfd && vfs) {
-      hasViData = true;
-      const fevi = ((vfd - vfs) / vfd) * 100;
-      const feviNorm = isMale ? 52 : 54;
-      if (fevi >= feviNorm) viReport += `Función sistólica global conservada (FEVI Simpson: ${fevi.toFixed(0)}%). `;
-      else viReport += `Disfunción sistólica global (FEVI Simpson: ${fevi.toFixed(0)}%). `;
-    }
-
-    if (hasViData) lines.push(viReport);
-
-    if (dtdvi && siv && pp) {
-      const dtdvi_cm = dtdvi / 10; const siv_cm = siv / 10; const pp_cm = pp / 10;
-      const mass = 0.8 * 1.04 * (Math.pow(siv_cm + dtdvi_cm + pp_cm, 3) - Math.pow(dtdvi_cm, 3)) + 0.6;
-      const rwt = (2 * pp) / dtdvi;
-      
-      if (bsa > 0) {
-        const massIndex = mass / bsa;
-        const limitMass = isMale ? 115 : 95;
-        let geometria = "Geometría ventricular normal.";
-        if (massIndex <= limitMass && rwt > 0.42) geometria = "Remodelado concéntrico.";
-        if (massIndex > limitMass && rwt > 0.42) geometria = "Hipertrofia concéntrica.";
-        if (massIndex > limitMass && rwt <= 0.42) geometria = "Hipertrofia excéntrica.";
-        
-        lines.push(`  ${geometria} (Masa indexada: ${massIndex.toFixed(1)} g/m², RWT: ${rwt.toFixed(2)}).`);
-      }
-    }
-
-    // === 2. VD ===
-    const tapse = parseFloat(measures.tapse);
-    const vdBasal = parseFloat(measures.vdBasal);
-    const ondaSvd = parseFloat(measures.ondaSvd);
-    const vdCaf = parseFloat(measures.vdCaf);
-    
-    if (tapse || vdBasal || ondaSvd || vdCaf) {
-      let vdRep = "- Ventrículo Derecho: ";
-      if (vdBasal) vdRep += `Diámetro basal ${vdBasal > 41 ? 'dilatado' : 'normal'} (${vdBasal} mm). `;
-      if (vdCaf) vdRep += `CAF: ${vdCaf}% ${vdCaf < 35 ? '(Disfunción)' : '(Normal)'}. `;
-      if (tapse) vdRep += `TAPSE: ${tapse} mm ${tapse < 17 ? '(Disfunción sistólica longitudinal)' : '(Función longitudinal conservada)'}. `;
-      if (ondaSvd) vdRep += `Onda S' tisular: ${ondaSvd} cm/s.`;
-      lines.push(vdRep);
-    }
-
-    // === 3. AI, 4. AD ===
-    const diametroAI = parseFloat(measures.diametroAI);
-    if (diametroAI) {
-      const limiteAI = isMale ? 40 : 38;
-      lines.push(`- Aurícula Izquierda: ${diametroAI > limiteAI ? 'Dilatada' : 'Tamaño normal'} (Diámetro AP: ${diametroAI} mm).`);
-    }
-
-    const areaAD = parseFloat(measures.areaAD);
-    if (areaAD) lines.push(`- Aurícula Derecha: ${areaAD > 18 ? 'Dilatada' : 'Normal'} (Área: ${areaAD} cm²).`);
-
-    // === 5. VÁLVULA AÓRTICA ===
-    if (measures.aoVmax || measures.hasIAo || measures.hasEAo) {
-      lines.push(`- Válvula Aórtica:`);
-      if (measures.aoVmax) lines.push(`  Vmax: ${measures.aoVmax} m/s | Gradiente Medio: ${measures.aoGradMed || '--'} mmHg | AVA: ${measures.ava || '--'} cm².`);
-      
-      // Estenosis Aórtica
-      if (measures.hasEAo) {
-        let eaLines = "  Estenosis Aórtica Cuantificada: ";
-        const tDiam = parseFloat(measures.tsviDiam);
-        const tVti = parseFloat(measures.tsviVti);
-        const aVti = parseFloat(measures.aoVtiStenosis);
-
-        if (tDiam) {
-          const tsviArea = 0.785 * Math.pow(tDiam / 10, 2);
-          eaLines += `Área TSVI: ${tsviArea.toFixed(2)} cm². `;
-          if (tVti && aVti) {
-            const avaCont = (tsviArea * tVti) / aVti;
-            eaLines += `AVA (Eq. Continuidad): ${avaCont.toFixed(2)} cm² `;
-            if (avaCont <= 1.0) eaLines += "(Severa). ";
-            else if (avaCont <= 1.5) eaLines += "(Moderada). ";
-            else eaLines += "(Leve). ";
-          }
-        }
-        lines.push(eaLines);
-      }
-
-      // Insuficiencia Aórtica
-      if (measures.hasIAo) {
-        let iaLines = "  Insuficiencia Aórtica Cuantificada: ";
-        if (measures.iaoVc) iaLines += `VC: ${measures.iaoVc} mm. `;
-        if (measures.iaoPht) iaLines += `PHT: ${measures.iaoPht} ms. `;
-        
-        const r = parseFloat(measures.iaoPisaR);
-        const va = parseFloat(measures.iaoVa);
-        const vmax = parseFloat(measures.iaoVmaxReg);
-        const vti = parseFloat(measures.iaoVti);
-
-        if (r && va && vmax) {
-          const eroa = (2 * Math.PI * Math.pow(r, 2) * va) / vmax;
-          iaLines += `ORE (PISA): ${eroa.toFixed(2)} cm². `;
-          if (vti) {
-            const volReg = eroa * vti;
-            iaLines += `Vol. Regurgitante: ${volReg.toFixed(0)} ml. `;
-          }
-        }
-        lines.push(iaLines);
-      }
-    }
-
-    // === 6. VÁLVULA MITRAL ===
-    if (measures.mitralE || measures.mitralA || measures.hasIM || measures.hasEM) {
-      lines.push(`- Válvula Mitral:`);
-      const e = parseFloat(measures.mitralE);
-      const a = parseFloat(measures.mitralA);
-      const eSeptal = parseFloat(measures.mitralEprimaSeptal);
-      const eLateral = parseFloat(measures.mitralEprimaLateral);
-      
-      let diastoleRep = "";
-      if (e && a) {
-        const ea = e / a;
-        diastoleRep += `  Relación E/A = ${ea.toFixed(1)}. `;
-      }
-
-      if (e && eSeptal && eLateral) {
-        const ePrimaPromedio = (eSeptal + eLateral) / 2;
-        const ee = e / ePrimaPromedio;
-        diastoleRep += `Relación E/e' promedio = ${ee.toFixed(1)} ${ee > 14 ? '(Sugiere presiones de llenado del VI elevadas)' : ''}.`;
-      } else if (e && eSeptal) {
-        const eeSeptal = e / eSeptal;
-        diastoleRep += `Relación E/e' septal = ${eeSeptal.toFixed(1)}.`;
-      } else if (e && eLateral) {
-         const eeLateral = e / eLateral;
-         diastoleRep += `Relación E/e' lateral = ${eeLateral.toFixed(1)}.`;
-      }
-
-      if (diastoleRep) lines.push(diastoleRep);
-
-      // Estenosis Mitral
-      if (measures.hasEM) {
-        let emLines = "  Estenosis Mitral Cuantificada: ";
-        if (measures.emGradMed) emLines += `Gradiente Medio: ${measures.emGradMed} mmHg. `;
-        if (measures.emAreaPlan) emLines += `Área (Planimetría): ${measures.emAreaPlan} cm². `;
-        
-        const pht = parseFloat(measures.emPht);
-        if (pht) {
-            const mva = 220 / pht;
-            emLines += `Área (PHT): ${mva.toFixed(2)} cm² `;
-            if (mva <= 1.5) emLines += "(Severa/Significativa). ";
-            else emLines += "(Leve). ";
-        }
-        lines.push(emLines);
-      }
-
-      // Insuficiencia Mitral
-      if (measures.hasIM) {
-        let imLines = "  Insuficiencia Mitral Cuantificada: ";
-        if (measures.imVc) imLines += `VC: ${measures.imVc} mm. `;
-        
-        const r = parseFloat(measures.imPisaR);
-        const va = parseFloat(measures.imVa);
-        const vmax = parseFloat(measures.imVmaxReg);
-        const vti = parseFloat(measures.imVti);
-
-        if (r && va && vmax) {
-          const eroa = (2 * Math.PI * Math.pow(r, 2) * va) / vmax;
-          imLines += `ORE (PISA): ${eroa.toFixed(2)} cm² `;
-          if (eroa >= 0.40) imLines += "(Severa). ";
-          else if (eroa >= 0.20) imLines += "(Moderada). ";
-          else imLines += "(Leve). ";
-
-          if (vti) {
-            const volReg = eroa * vti;
-            imLines += `Vol. Regurgitante: ${volReg.toFixed(0)} ml. `;
-          }
-        }
-        lines.push(imLines);
-      }
-    }
-
-    // === 7. TRICÚSPIDE ===
-    const vmaxRT = parseFloat(measures.vmaxRT);
-    const padEst = parseFloat(measures.padEst);
-    if (vmaxRT || measures.padEst !== '3') {
-      let tricRep = `- Válvula Tricúspide: `;
-      let gradiente = 0;
-      if (vmaxRT) {
-        gradiente = 4 * Math.pow(vmaxRT, 2);
-        tricRep += `Vmax RT ${vmaxRT} m/s (Gradiente Sistólico VD-AD: ${gradiente.toFixed(0)} mmHg). `;
-      }
-      tricRep += `La evaluación de VCI estima una Presión AD de ${padEst} mmHg. `;
-      if (vmaxRT) {
-        const psap = gradiente + padEst;
-        tricRep += `PSAP estimada: ${psap.toFixed(0)} mmHg.`;
-      }
-      lines.push(tricRep);
-    }
-
-    // === 8. PULMONAR ===
-    const pulmVmax = parseFloat(measures.pulmVmax);
-    const pulmTap = parseFloat(measures.pulmTap);
-    if (pulmVmax || pulmTap) {
-      let pulmRep = `- Válvula Pulmonar: `;
-      if (pulmVmax) {
-        const gradientePulm = 4 * Math.pow(pulmVmax, 2);
-        pulmRep += `Vmax ${pulmVmax} m/s (Gradiente Sistólico Máximo: ${gradientePulm.toFixed(0)} mmHg). `;
-      }
-      if (pulmTap) {
-        pulmRep += `Tiempo de aceleración (TAP): ${pulmTap} ms ${pulmTap < 100 ? '(Acortado, sugiere HTP)' : ''}.`;
-      }
-      lines.push(pulmRep);
-    }
-
-    // === 9. PERICARDIO ===
-    if (measures.derramePeri !== 'Ninguno') {
-      lines.push(`- Pericardio: Derrame pericárdico de cuantía ${measures.derramePeri.toLowerCase()}.`);
-    } else {
-      lines.push(`- Pericardio: Sin derrame pericárdico significativo.`);
-    }
-
-    if (lines.length === 1) lines = ["Ingrese datos para generar automáticamente las conclusiones del reporte."];
-    return lines;
-  }, [patient, measures]);
-
-  const copyToClipboard = () => {
-    const text = `${configCentro[centro].nombre.toUpperCase()}\nREPORTE ECOCARDIOGRÁFICO\n\n${patient.nombre ? `Paciente: ${patient.nombre}\nEdad: ${patient.edad} | Sexo: ${patient.sexo}\nBSA: ${patient.bsa} m2\n\n` : ''}${reportLines.join('\n')}`;
+  const fallbackCopy = (text: string) => {
     const textArea = document.createElement("textarea");
     textArea.value = text;
     document.body.appendChild(textArea);
@@ -354,8 +159,22 @@ export default function App() {
       document.execCommand('copy');
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {}
+    } catch {
+      // ignore clipboard fallback errors
+    }
     document.body.removeChild(textArea);
+  };
+
+  const copyToClipboard = () => {
+    const text = generarInformeTexto(configCentro[centro].nombre, patient, measures);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
   };
 
   return (
@@ -366,7 +185,16 @@ export default function App() {
         <div className="bg-white p-4 md:p-6 rounded-xl shadow-sm border border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div className="flex items-center gap-4">
             <div className="h-16 w-16 bg-slate-50 border border-slate-100 rounded-lg flex items-center justify-center p-2 shrink-0 overflow-hidden">
-              <img src={configCentro[centro].logo} alt={`Logo`} className="max-h-full max-w-full object-contain" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'block'; }} />
+              <img
+                src={configCentro[centro].logo}
+                alt="Logo"
+                className="max-h-full max-w-full object-contain"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                  const next = e.currentTarget.nextElementSibling as HTMLElement | null;
+                  if (next) next.style.display = 'block';
+                }}
+              />
               <Building2 size={32} className="text-slate-300 hidden" />
             </div>
             <div>
@@ -374,7 +202,7 @@ export default function App() {
               <p className="text-sm text-slate-500 font-medium tracking-wide uppercase mt-1">Ecocardiografía Avanzada</p>
             </div>
           </div>
-          <select value={centro} onChange={(e) => setCentro(e.target.value)} className="w-full md:w-auto p-2.5 border-2 border-slate-200 rounded-lg text-sm font-medium outline-none focus:border-blue-500">
+          <select value={centro} onChange={(e) => setCentro(e.target.value as CentroId)} className="w-full md:w-auto p-2.5 border-2 border-slate-200 rounded-lg text-sm font-medium outline-none focus:border-blue-500">
             <option value="HHHA">Hospital Dr. Hernán Henríquez Aravena</option>
             <option value="REDSALUD">Clínica Mayor - Redsalud</option>
           </select>
@@ -587,10 +415,29 @@ export default function App() {
                       <p>Edad: {patient.edad} | Sexo: {patient.sexo} | BSA: <span className="font-bold text-blue-600">{patient.bsa} m²</span></p>
                     </div>
                   )}
-                  <div className="space-y-3 text-[13px] text-slate-800 leading-relaxed font-medium">
-                    {reportLines.map((line, index) => (
-                      <p key={index} className={line.startsWith(' ') ? 'pl-3 text-slate-600' : 'mt-4'}>{line}</p>
-                    ))}
+                  <div className="space-y-4">
+                    {medicionesLines.length > 0 && (
+                      <div className="pb-4 border-b border-slate-100">
+                        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Mediciones</h3>
+                        <div className="space-y-1 text-[13px] text-slate-700 leading-relaxed">
+                          {medicionesLines.map((line, index) => (
+                            <p key={index} className={line.startsWith(' ') ? 'pl-3 text-slate-600' : 'mt-2 font-semibold text-slate-800'}>
+                              {line}
+                            </p>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div>
+                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Conclusiones</h3>
+                      <div className="space-y-3 text-[13px] text-slate-800 leading-relaxed font-medium">
+                        {conclusionesLines.map((line, index) => (
+                          <p key={index} className={line.startsWith(' ') ? 'pl-3 text-slate-600' : 'mt-3'}>
+                            {line}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </Card>
