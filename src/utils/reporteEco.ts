@@ -268,7 +268,7 @@ export function generarConclusiones(p: Paciente, v: Valores): string[] {
 export function generarInformeTexto(centro: string, p: Paciente, v: Valores): string {
   const cab = [centro.toUpperCase(), "REPORTE ECOCARDIOGRÁFICO", ""];
   if (p.nombre) {
-    cab.push(`Paciente: ${p.nombre}`, `Edad: ${p.edad} | Sexo: ${p.sexo}`);
+    cab.push(`Paciente: ${p.nombre}`, `${p.edad ? `Edad: ${p.edad} años | ` : ""}Sexo: ${p.sexo}`);
     if (p.peso && p.talla) cab.push(`Peso: ${p.peso} kg | Talla: ${p.talla} cm | SC: ${p.bsa} m²`);
     cab.push("");
   }
