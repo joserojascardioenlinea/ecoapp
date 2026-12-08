@@ -1,5 +1,6 @@
 import { useState, useMemo, type ReactNode, type ChangeEvent } from 'react';
-import { ChevronDown, ChevronUp, User, Clipboard, FileText, Check, Building2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, User, Clipboard, FileText, Check, Building2, BookOpen } from 'lucide-react';
+import ValoresReferencia from './components/ValoresReferencia';
 import {
   generarMediciones,
   generarConclusiones,
@@ -76,6 +77,7 @@ const InputGroup = ({
 
 export default function App() {
   const [centro, setCentro] = useState<CentroId>('HHHA');
+  const [vista, setVista] = useState<'medidas' | 'referencias'>('medidas');
 
   const [patient, setPatient] = useState<Paciente>({
     nombre: '', edad: '', sexo: 'MASCULINO', peso: '', talla: '', bsa: 0
@@ -177,6 +179,21 @@ export default function App() {
     }
   };
 
+  const irA = (v: 'medidas' | 'referencias') => {
+    setVista(v);
+    window.scrollTo({ top: 0 });
+  };
+
+  if (vista === 'referencias') {
+    return (
+      <div className="min-h-screen bg-slate-100 p-4 md:p-8 font-sans text-slate-800">
+        <div className="max-w-7xl mx-auto">
+          <ValoresReferencia sexo={patient.sexo} nombrePaciente={patient.nombre} onVolver={() => irA('medidas')} />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-100 p-4 md:p-8 font-sans text-slate-800">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -202,10 +219,18 @@ export default function App() {
               <p className="text-sm text-slate-500 font-medium tracking-wide uppercase mt-1">Ecocardiografía Avanzada</p>
             </div>
           </div>
-          <select value={centro} onChange={(e) => setCentro(e.target.value as CentroId)} className="w-full md:w-auto p-2.5 border-2 border-slate-200 rounded-lg text-sm font-medium outline-none focus:border-blue-500">
-            <option value="HHHA">Hospital Dr. Hernán Henríquez Aravena</option>
-            <option value="REDSALUD">Clínica Mayor - Redsalud</option>
-          </select>
+          <div className="w-full md:w-auto flex flex-col sm:flex-row gap-2">
+            <button
+              onClick={() => irA('referencias')}
+              className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2.5 px-4 rounded-lg transition-colors"
+            >
+              <BookOpen size={16} /> Valores Referencias
+            </button>
+            <select value={centro} onChange={(e) => setCentro(e.target.value as CentroId)} className="w-full md:w-auto p-2.5 border-2 border-slate-200 rounded-lg text-sm font-medium outline-none focus:border-blue-500">
+              <option value="HHHA">Hospital Dr. Hernán Henríquez Aravena</option>
+              <option value="REDSALUD">Clínica Mayor - Redsalud</option>
+            </select>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
