@@ -14,6 +14,8 @@
 
 export interface Paciente {
   nombre: string;
+  rut: string;
+  fechaEstudio: string;
   edad: string;
   sexo: string; // "MASCULINO" | "FEMENINO"
   peso: string;
@@ -262,13 +264,24 @@ export function generarConclusiones(p: Paciente, v: Valores): string[] {
   return e;
 }
 
+/** Convierte fecha ISO (YYYY-MM-DD) a DD/MM/YYYY. */
+export const formatearFecha = (fecha: string): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha.trim());
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : fecha;
+};
+
 /* ------------------------------------------------------------------ */
 /* 3) TEXTO COMPLETO (botón "Copiar")                                  */
 /* ------------------------------------------------------------------ */
 export function generarInformeTexto(centro: string, p: Paciente, v: Valores): string {
   const cab = [centro.toUpperCase(), "REPORTE ECOCARDIOGRÁFICO", ""];
-  if (p.nombre) {
-    cab.push(`Paciente: ${p.nombre}`, `${p.edad ? `Edad: ${p.edad} años | ` : ""}Sexo: ${p.sexo}`);
+  if (p.nombre || p.rut || p.fechaEstudio) {
+    if (p.fechaEstudio) cab.push(`Fecha del Estudio: ${formatearFecha(p.fechaEstudio)}`);
+    const ident: string[] = [];
+    if (p.nombre) ident.push(`Paciente: ${p.nombre}`);
+    if (p.rut) ident.push(`RUT: ${p.rut}`);
+    if (ident.length) cab.push(ident.join(" | "));
+    cab.push(`${p.edad ? `Edad: ${p.edad} años | ` : ""}Sexo: ${p.sexo}`);
     if (p.peso && p.talla) cab.push(`Peso: ${p.peso} kg | Talla: ${p.talla} cm | SC: ${p.bsa} m²`);
     cab.push("");
   }
