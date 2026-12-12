@@ -5,10 +5,19 @@ import {
   generarMediciones,
   generarConclusiones,
   generarInformeTexto,
+  formatearFecha,
   num,
   type Paciente,
   type Valores,
 } from './utils/reporteEco';
+
+const hoyLocal = (): string => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
 
 type CentroId = 'HHHA' | 'REDSALUD';
 
@@ -80,7 +89,7 @@ export default function App() {
   const [vista, setVista] = useState<'medidas' | 'referencias'>('medidas');
 
   const [patient, setPatient] = useState<Paciente>({
-    nombre: '', edad: '', sexo: 'MASCULINO', peso: '', talla: '', bsa: 0
+    nombre: '', rut: '', fechaEstudio: hoyLocal(), edad: '', sexo: 'MASCULINO', peso: '', talla: '', bsa: 0
   });
 
   const [measures, setMeasures] = useState<Valores>({
@@ -239,12 +248,14 @@ export default function App() {
             {/* Paciente */}
             <Card>
               <div className="p-3 bg-slate-50 border-b border-slate-100 flex items-center gap-2"><User size={16} className="text-blue-500" /><h2 className="font-semibold text-sm">Ficha del Paciente</h2></div>
-              <div className="p-4 grid grid-cols-2 md:grid-cols-6 gap-3">
-                <div className="col-span-2 md:col-span-2"><InputGroup label="Nombre" type="text" value={patient.nombre} onChange={e => updatePatient('nombre', e.target.value)} /></div>
-                <div><label className="block text-[11px] font-semibold text-slate-500 mb-1 uppercase">Sexo</label><select value={patient.sexo} onChange={e => updatePatient('sexo', e.target.value)} className="w-full p-2 border border-slate-300 rounded-md text-sm outline-none bg-white"><option value="MASCULINO">Masc</option><option value="FEMENINO">Fem</option></select></div>
-                <InputGroup label="Edad" unit="años" value={patient.edad} onChange={e => updatePatient('edad', e.target.value)} />
-                <InputGroup label="Peso" unit="kg" value={patient.peso} onChange={e => updatePatient('peso', e.target.value)} />
-                <InputGroup label="Talla" unit="cm" value={patient.talla} onChange={e => updatePatient('talla', e.target.value)} />
+              <div className="p-4 grid grid-cols-2 md:grid-cols-12 gap-3">
+                <div className="col-span-2 md:col-span-5"><InputGroup label="Nombre" type="text" value={patient.nombre} onChange={e => updatePatient('nombre', e.target.value)} /></div>
+                <div className="col-span-1 md:col-span-3"><InputGroup label="RUT" type="text" placeholder="12.345.678-9" value={patient.rut} onChange={e => updatePatient('rut', e.target.value)} /></div>
+                <div className="col-span-1 md:col-span-4"><InputGroup label="Fecha del Estudio" type="date" value={patient.fechaEstudio} onChange={e => updatePatient('fechaEstudio', e.target.value)} /></div>
+                <div className="col-span-1 md:col-span-3"><label className="block text-[11px] font-semibold text-slate-500 mb-1 uppercase">Sexo</label><select value={patient.sexo} onChange={e => updatePatient('sexo', e.target.value)} className="w-full p-2 border border-slate-300 rounded-md text-sm outline-none bg-white"><option value="MASCULINO">Masc</option><option value="FEMENINO">Fem</option></select></div>
+                <div className="col-span-1 md:col-span-3"><InputGroup label="Edad" unit="años" value={patient.edad} onChange={e => updatePatient('edad', e.target.value)} /></div>
+                <div className="col-span-1 md:col-span-3"><InputGroup label="Peso" unit="kg" value={patient.peso} onChange={e => updatePatient('peso', e.target.value)} /></div>
+                <div className="col-span-1 md:col-span-3"><InputGroup label="Talla" unit="cm" value={patient.talla} onChange={e => updatePatient('talla', e.target.value)} /></div>
               </div>
             </Card>
 
@@ -435,9 +446,20 @@ export default function App() {
                 </div>
                 
                 <div className="p-5 bg-white min-h-[500px]">
-                  {patient.nombre && (
-                    <div className="mb-4 pb-4 border-b border-slate-100 text-xs text-slate-600">
-                      <p className="font-bold text-slate-800 uppercase mb-1">{patient.nombre}</p>
+                  {(patient.nombre || patient.rut || patient.fechaEstudio) && (
+                    <div className="mb-4 pb-4 border-b border-slate-100 text-xs text-slate-600 space-y-1">
+                      {patient.fechaEstudio && (
+                        <p className="text-slate-500">
+                          Fecha del Estudio: <span className="font-semibold text-slate-700">{formatearFecha(patient.fechaEstudio)}</span>
+                        </p>
+                      )}
+                      {(patient.nombre || patient.rut) && (
+                        <p className="font-bold text-slate-800 uppercase">
+                          {patient.nombre}
+                          {patient.nombre && patient.rut ? ' | ' : ''}
+                          {patient.rut && `RUT: ${patient.rut}`}
+                        </p>
+                      )}
                       <p>{patient.edad && <>Edad: {patient.edad} años | </>}Sexo: {patient.sexo} | BSA: <span className="font-bold text-blue-600">{patient.bsa} m²</span></p>
                     </div>
                   )}
@@ -474,4 +496,4 @@ export default function App() {
       </div>
     </div>
   );
-}
+                            }
