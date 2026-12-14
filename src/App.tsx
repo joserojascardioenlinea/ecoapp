@@ -1,10 +1,16 @@
 import { useState, useMemo, type ReactNode, type ChangeEvent } from 'react';
 import { ChevronDown, ChevronUp, User, Clipboard, FileText, Check, Building2, BookOpen } from 'lucide-react';
 import ValoresReferencia from './components/ValoresReferencia';
+import BullsEye from './components/BullsEye';
+import { COLORES_MOTILIDAD } from './utils/coloresMotilidad';
 import {
   generarMediciones,
   generarConclusiones,
   generarInformeTexto,
+  motilidadInicial,
+  indiceMotilidad,
+  ESTADOS_MOTILIDAD,
+  type Motilidad,
   formatearFecha,
   num,
   type Paciente,
@@ -118,11 +124,18 @@ export default function App() {
   });
 
   const [openSections, setOpenSections] = useState({
-    vi: true, vd: false, ai: false, ad: false,
+    vi: true, mot: false, vd: false, ai: false, ad: false,
     ao: true, mitral: false, tric: false, pulm: false, peri: false
   });
 
   const [copied, setCopied] = useState(false);
+
+  const [motilidad, setMotilidad] = useState<Motilidad>(motilidadInicial);
+  const tocarSegmento = (i: number) =>
+    setMotilidad(prev => ({
+      evaluada: true,
+      segmentos: prev.segmentos.map((v, j) => (j === i ? (v + 1) % ESTADOS_MOTILIDAD.length : v)),
+    }));
 
   const toggleSection = (section: keyof typeof openSections) => {
     setOpenSections(prev => ({ ...prev, [section]: !prev[section] }));
@@ -157,8 +170,8 @@ export default function App() {
   );
 
   const conclusionesLines = useMemo(
-    () => generarConclusiones(patient, measures),
-    [patient, measures]
+    () => generarConclusiones(patient, measures, motilidad),
+    [patient, measures, motilidad]
   );
 
   const fallbackCopy = (text: string) => {
@@ -177,7 +190,7 @@ export default function App() {
   };
 
   const copyToClipboard = () => {
-    const text = generarInformeTexto(configCentro[centro].nombre, patient, measures);
+    const text = generarInformeTexto(configCentro[centro].nombre, patient, measures, motilidad);
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).then(() => {
         setCopied(true);
@@ -275,6 +288,42 @@ export default function App() {
                       <InputGroup label="Vol. Fin Diástole (VFD)" unit="ml" value={measures.vfd} onChange={e => updateMeasure('vfd', e.target.value)} />
                       <InputGroup label="Vol. Fin Sístole (VFS)" unit="ml" value={measures.vfs} onChange={e => updateMeasure('vfs', e.target.value)} />
                     </div>
+                  </Accordion>
+                </Card>
+
+                <Card>
+                  <Accordion title="Motilidad segmentaria (17 segmentos)" isOpen={openSections.mot} onToggle={() => toggleSection('mot')}>
+                    <p className="text-xs text-slate-500">Toque cada segmento para cambiar su estado: Normal → Hipocinesia → Acinesia → Discinesia → Normal.</p>
+                    <BullsEye segmentos={motilidad.segmentos} onTocar={tocarSegmento} />
+                    <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                      {ESTADOS_MOTILIDAD.map((nombre, i) => (
+                        <span key={nombre} className="flex items-center gap-1">
+                          <span className="inline-block w-3 h-3 rounded-sm border" style={{ background: COLORES_MOTILIDAD[i].fill, borderColor: COLORES_MOTILIDAD[i].stroke }} />
+                          {nombre}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="bg-slate-50 rounded-lg p-3">
+                        <div className="text-[11px] font-semibold text-slate-500 uppercase">Índice de motilidad</div>
+                        <div className="text-xl font-bold text-slate-800">{indiceMotilidad(motilidad.segmentos).toFixed(2).replace('.', ',')}</div>
+                      </div>
+                      <div className="bg-slate-50 rounded-lg p-3">
+                        <div className="text-[11px] font-semibold text-slate-500 uppercase">Segmentos alterados</div>
+                        <div className="text-xl font-bold text-slate-800">{motilidad.segmentos.filter(x => x > 0).length} / 17</div>
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                      <input type="checkbox" checked={motilidad.evaluada} onChange={e => setMotilidad(prev => ({ ...prev, evaluada: e.target.checked }))} />
+                      Incluir motilidad segmentaria en el informe
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setMotilidad(motilidadInicial())}
+                      className="w-full text-xs border border-slate-300 rounded-md py-2 text-slate-600 hover:bg-slate-50"
+                    >
+                      Reiniciar (todos normales, sin incluir)
+                    </button>
                   </Accordion>
                 </Card>
 

@@ -90,9 +90,49 @@ export function generarMediciones(p: Paciente, v: Valores): string[] {
 }
 
 /* ------------------------------------------------------------------ */
+/* MOTILIDAD SEGMENTARIA (modelo de 17 segmentos AHA/ASE)              */
+/* ------------------------------------------------------------------ */
+export const SEGMENTOS_VI = [
+  "Anterior basal", "Anteroseptal basal", "Inferoseptal basal", "Inferior basal", "Inferolateral basal", "Anterolateral basal",
+  "Anterior medio", "Anteroseptal medio", "Inferoseptal medio", "Inferior medio", "Inferolateral medio", "Anterolateral medio",
+  "Anterior apical", "Septal apical", "Inferior apical", "Lateral apical", "Ápex",
+] as const;
+
+/** 0 = Normal, 1 = Hipocinesia, 2 = Acinesia, 3 = Discinesia (puntaje ASE = estado + 1). */
+export const ESTADOS_MOTILIDAD = ["Normal", "Hipocinesia", "Acinesia", "Discinesia"] as const;
+
+export interface Motilidad {
+  evaluada: boolean;   // si se incluye en el informe
+  segmentos: number[]; // 17 valores, 0..3
+}
+
+export const motilidadInicial = (): Motilidad => ({ evaluada: false, segmentos: Array(17).fill(0) });
+
+/** Índice de motilidad parietal (IMP / WMSI) = suma de puntajes / 17. */
+export const indiceMotilidad = (seg: number[]): number =>
+  seg.reduce((a, x) => a + x + 1, 0) / seg.length;
+
+const unirLista = (xs: string[]) =>
+  xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}`;
+
+export function generarMotilidad(m?: Motilidad): string[] {
+  if (!m || !m.evaluada) return [];
+  const imp = indiceMotilidad(m.segmentos);
+  const partes: string[] = [];
+  for (let estado = 1; estado <= 3; estado++) {
+    const nombres = SEGMENTOS_VI.filter((_, i) => m.segmentos[i] === estado).map((n) => n.toLowerCase());
+    if (nombres.length)
+      partes.push(`${ESTADOS_MOTILIDAD[estado]} ${nombres.length === 1 ? "del segmento" : "de los segmentos"} ${unirLista(nombres)}.`);
+  }
+  return partes.length
+    ? [`- Motilidad segmentaria: ${partes.join(" ")} Índice de motilidad parietal: ${f(imp, 2)}.`]
+    : [`- Motilidad segmentaria: Sin alteraciones de la motilidad segmentaria (índice de motilidad parietal: ${f(imp, 2)}).`];
+}
+
+/* ------------------------------------------------------------------ */
 /* 2) CONCLUSIONES                                                    */
 /* ------------------------------------------------------------------ */
-export function generarConclusiones(p: Paciente, v: Valores): string[] {
+export function generarConclusiones(p: Paciente, v: Valores, m?: Motilidad): string[] {
   const e: string[] = [];
   const bsa = p.bsa;
   const hombre = p.sexo === "MASCULINO";
@@ -122,6 +162,8 @@ export function generarConclusiones(p: Paciente, v: Valores): string[] {
     if (mi > lim && rwt <= 0.42) g = "Hipertrofia excéntrica.";
     e.push(`  ${g} (Masa indexada: ${f(mi, 1)} g/m², RWT: ${f(rwt, 2)}).`);
   }
+
+  e.push(...generarMotilidad(m));
 
   // ---- Ventrículo derecho
   const tapse = num(v.tapse), vdB = num(v.vdBasal), sVd = num(v.ondaSvd), caf = num(v.vdCaf);
@@ -273,7 +315,7 @@ export const formatearFecha = (fecha: string): string => {
 /* ------------------------------------------------------------------ */
 /* 3) TEXTO COMPLETO (botón "Copiar")                                  */
 /* ------------------------------------------------------------------ */
-export function generarInformeTexto(centro: string, p: Paciente, v: Valores): string {
+export function generarInformeTexto(centro: string, p: Paciente, v: Valores, m?: Motilidad): string {
   const cab = [centro.toUpperCase(), "REPORTE ECOCARDIOGRÁFICO", ""];
   if (p.nombre || p.rut || p.fechaEstudio) {
     if (p.fechaEstudio) cab.push(`Fecha del Estudio: ${formatearFecha(p.fechaEstudio)}`);
@@ -286,7 +328,7 @@ export function generarInformeTexto(centro: string, p: Paciente, v: Valores): st
     cab.push("");
   }
   const med = generarMediciones(p, v);
-  const con = generarConclusiones(p, v);
+  const con = generarConclusiones(p, v, m);
   return [
     ...cab,
     ...(med.length ? ["MEDICIONES", ...med, ""] : []),
