@@ -1,5 +1,8 @@
-import { useState, useMemo, type ReactNode, type ChangeEvent } from 'react';
-import { ChevronDown, ChevronUp, User, Clipboard, FileText, Check, Building2, BookOpen } from 'lucide-react';
+import { useState, useMemo, useEffect, useRef, type ReactNode, type ChangeEvent } from 'react';
+import { ChevronDown, ChevronUp, User, Clipboard, FileText, Check, Building2, BookOpen, LogIn, LogOut, FolderOpen, FilePlus, CloudCheck, CloudOff, CheckCircle2, RotateCcw } from 'lucide-react';
+import MisEstudios from './components/MisEstudios';
+import { useAuth } from './hooks/useAuth';
+import { guardarEstudio, abrirEstudio, nuevoIdEstudio, type EstadoEstudio } from './utils/estudios';
 import ValoresReferencia from './components/ValoresReferencia';
 import BullsEye from './components/BullsEye';
 import { COLORES_MOTILIDAD } from './utils/coloresMotilidad';
@@ -26,6 +29,49 @@ const hoyLocal = (): string => {
 };
 
 type CentroId = 'HHHA' | 'REDSALUD';
+type Vista = 'medidas' | 'referencias' | 'estudios';
+
+const pacienteInicial = (): Paciente => ({
+    nombre: '', rut: '', fechaEstudio: hoyLocal(), edad: '', sexo: 'MASCULINO', peso: '', talla: '', bsa: 0
+  });
+
+const medidasIniciales = (): Valores => ({
+  // 1. VI
+  dtdvi: '', dtsvi: '', siv: '', pp: '', vfd: '', vfs: '',
+  // 2. VD
+  vdBasal: '', tapse: '', ondaSvd: '', vdCaf: '',
+  // 3. AI
+  diametroAI: '', volAI: '',
+  // 4. AD
+  areaAD: '',
+  // 5. Aórtica
+  aoVmax: '', aoGradMed: '', ava: '',
+  hasIAo: false, iaoVc: '', iaoPht: '', iaoPisaR: '', iaoVa: '', iaoVmaxReg: '', iaoVti: '',
+  hasEAo: false, tsviDiam: '', tsviVti: '', aoVtiStenosis: '',
+  // 6. Mitral
+  mitralE: '', mitralA: '', mitralEprimaSeptal: '', mitralEprimaLateral: '',
+  hasIM: false, imVc: '', imPisaR: '', imVa: '', imVmaxReg: '', imVti: '',
+  hasEM: false, emAreaPlan: '', emPht: '', emGradMed: '',
+  // 7. Tricúspide
+  vmaxRT: '', padEst: '3', // Presión estimada AD por defecto
+  // 8. Pulmonar
+  pulmVmax: '', pulmTap: '',
+  // 9. Pericardio
+  derramePeri: 'Ninguno'
+});
+
+const firmaDatos = (centro: string, patient: Paciente, measures: Valores, motilidad: Motilidad, estado: EstadoEstudio) =>
+  JSON.stringify([centro, patient, measures, motilidad, estado]);
+
+/** true si el formulario tiene algo ingresado (además de los valores por defecto). */
+const tieneDatos = (patient: Paciente, measures: Valores, motilidad: Motilidad) => {
+  const p0 = pacienteInicial();
+  return (
+    JSON.stringify({ ...patient, fechaEstudio: '' }) !== JSON.stringify({ ...p0, fechaEstudio: '' }) ||
+    JSON.stringify(measures) !== JSON.stringify(medidasIniciales()) ||
+    motilidad.evaluada
+  );
+};
 
 const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
   <div className={`bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden ${className}`}>
@@ -92,36 +138,15 @@ const InputGroup = ({
 
 export default function App() {
   const [centro, setCentro] = useState<CentroId>('HHHA');
-  const [vista, setVista] = useState<'medidas' | 'referencias'>('medidas');
+  const [vista, setVista] = useState<Vista>('medidas');
+  function irA(v: Vista) {
+    setVista(v);
+    window.scrollTo({ top: 0 });
+  }
 
-  const [patient, setPatient] = useState<Paciente>({
-    nombre: '', rut: '', fechaEstudio: hoyLocal(), edad: '', sexo: 'MASCULINO', peso: '', talla: '', bsa: 0
-  });
+  const [patient, setPatient] = useState<Paciente>(pacienteInicial);
 
-  const [measures, setMeasures] = useState<Valores>({
-    // 1. VI
-    dtdvi: '', dtsvi: '', siv: '', pp: '', vfd: '', vfs: '',
-    // 2. VD
-    vdBasal: '', tapse: '', ondaSvd: '', vdCaf: '',
-    // 3. AI
-    diametroAI: '', volAI: '',
-    // 4. AD
-    areaAD: '',
-    // 5. Aórtica
-    aoVmax: '', aoGradMed: '', ava: '',
-    hasIAo: false, iaoVc: '', iaoPht: '', iaoPisaR: '', iaoVa: '', iaoVmaxReg: '', iaoVti: '',
-    hasEAo: false, tsviDiam: '', tsviVti: '', aoVtiStenosis: '',
-    // 6. Mitral
-    mitralE: '', mitralA: '', mitralEprimaSeptal: '', mitralEprimaLateral: '',
-    hasIM: false, imVc: '', imPisaR: '', imVa: '', imVmaxReg: '', imVti: '',
-    hasEM: false, emAreaPlan: '', emPht: '', emGradMed: '',
-    // 7. Tricúspide
-    vmaxRT: '', padEst: '3', // Presión estimada AD por defecto
-    // 8. Pulmonar
-    pulmVmax: '', pulmTap: '',
-    // 9. Pericardio
-    derramePeri: 'Ninguno'
-  });
+  const [measures, setMeasures] = useState<Valores>(medidasIniciales);
 
   const [openSections, setOpenSections] = useState({
     vi: true, mot: false, vd: false, ai: false, ad: false,
@@ -131,6 +156,85 @@ export default function App() {
   const [copied, setCopied] = useState(false);
 
   const [motilidad, setMotilidad] = useState<Motilidad>(motilidadInicial);
+
+  // ---- Sesión con Google y guardado en la nube
+  const { usuario, cargando: cargandoSesion, error: errorSesion, iniciarSesion, cerrarSesion } = useAuth();
+  const [estudioId, setEstudioId] = useState<string | null>(null);
+  const [estadoEstudio, setEstadoEstudio] = useState<EstadoEstudio>('en_curso');
+  const [guardado, setGuardado] = useState<{ estado: 'inactivo' | 'guardando' | 'guardado' | 'error'; hora?: Date; mensaje?: string }>({ estado: 'inactivo' });
+  const ultimaFirma = useRef('');
+
+  useEffect(() => {
+    if (!usuario) return;
+    const firma = firmaDatos(centro, patient, measures, motilidad, estadoEstudio);
+    if (firma === ultimaFirma.current) return;
+    if (!estudioId && !tieneDatos(patient, measures, motilidad)) return;
+    const t = setTimeout(async () => {
+      const id = estudioId ?? nuevoIdEstudio();
+      if (!estudioId) setEstudioId(id);
+      setGuardado({ estado: 'guardando' });
+      try {
+        await guardarEstudio(id, usuario.uid, usuario.email ?? '', { centro, patient, measures, motilidad }, estadoEstudio);
+        ultimaFirma.current = firma;
+        setGuardado({ estado: 'guardado', hora: new Date() });
+      } catch (e) {
+        const code = (e as { code?: string }).code ?? '';
+        setGuardado({
+          estado: 'error',
+          mensaje: code === 'permission-denied'
+            ? 'Sin permiso para guardar: revise las reglas de Firestore.'
+            : code === 'not-found' || code === 'failed-precondition'
+              ? 'La base de datos Firestore no está creada.'
+              : 'No se pudo guardar. Se reintentará con el próximo cambio.',
+        });
+      }
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [usuario, centro, patient, measures, motilidad, estudioId, estadoEstudio]);
+
+  const cargarEnFormulario = (c: string, p: Paciente, m: Valores, mot: Motilidad, estado: EstadoEstudio, id: string | null) => {
+    setCentro(c as CentroId);
+    setPatient(p);
+    setMeasures(m);
+    setMotilidad(mot);
+    setEstadoEstudio(estado);
+    setEstudioId(id);
+    ultimaFirma.current = firmaDatos(c, p, m, mot, estado);
+  };
+
+  const nuevoEstudio = () => {
+    cargarEnFormulario(centro, pacienteInicial(), medidasIniciales(), motilidadInicial(), 'en_curso', null);
+    setGuardado({ estado: 'inactivo' });
+    irA('medidas');
+  };
+
+  const abrirEstudioGuardado = async (id: string) => {
+    try {
+      const r = await abrirEstudio(id);
+      if (!r) return;
+      const { datos } = r;
+      cargarEnFormulario(
+        datos.centro,
+        { ...pacienteInicial(), ...datos.patient },
+        { ...medidasIniciales(), ...datos.measures },
+        datos.motilidad ?? motilidadInicial(),
+        r.estado,
+        id,
+      );
+      setGuardado({ estado: 'guardado' });
+      irA('medidas');
+    } catch {
+      setGuardado({ estado: 'error', mensaje: 'No se pudo abrir el estudio.' });
+    }
+  };
+
+  const salir = async () => {
+    await cerrarSesion();
+    // Al cerrar sesión se limpia el formulario para no dejar datos del paciente en pantalla.
+    cargarEnFormulario(centro, pacienteInicial(), medidasIniciales(), motilidadInicial(), 'en_curso', null);
+    setGuardado({ estado: 'inactivo' });
+    irA('medidas');
+  };
   const tocarSegmento = (i: number) =>
     setMotilidad(prev => ({
       evaluada: true,
@@ -201,10 +305,22 @@ export default function App() {
     }
   };
 
-  const irA = (v: 'medidas' | 'referencias') => {
-    setVista(v);
-    window.scrollTo({ top: 0 });
-  };
+
+  if (vista === 'estudios' && usuario) {
+    return (
+      <div className="min-h-screen bg-slate-100 p-4 md:p-8 font-sans text-slate-800">
+        <div className="max-w-4xl mx-auto">
+          <MisEstudios
+            uid={usuario.uid}
+            estudioActualId={estudioId}
+            onAbrir={abrirEstudioGuardado}
+            onNuevo={nuevoEstudio}
+            onVolver={() => irA('medidas')}
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (vista === 'referencias') {
     return (
@@ -253,6 +369,66 @@ export default function App() {
               <option value="REDSALUD">Clínica Mayor - Redsalud</option>
             </select>
           </div>
+        </div>
+
+        {/* Sesión y estudio en la nube */}
+        <div className="bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {cargandoSesion ? (
+            <p className="text-sm text-slate-400">Verificando sesión…</p>
+          ) : !usuario ? (
+            <>
+              <p className="text-sm text-slate-600">
+                Inicie sesión con su cuenta de Google para guardar el estudio y continuarlo en otro equipo.
+                {errorSesion && <span className="block text-red-600 mt-1">{errorSesion}</span>}
+              </p>
+              <button onClick={iniciarSesion} className="flex items-center justify-center gap-2 bg-white border-2 border-slate-200 hover:border-blue-400 text-slate-700 text-sm font-medium py-2 px-4 rounded-lg shrink-0">
+                <LogIn size={16} /> Iniciar sesión con Google
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="text-sm min-w-0">
+                <div className="text-slate-500 truncate">{usuario.email}</div>
+                <div className="flex items-center gap-1.5 font-medium">
+                  {guardado.estado === 'error' ? (
+                    <span className="flex items-center gap-1 text-red-600"><CloudOff size={15} /> {guardado.mensaje}</span>
+                  ) : guardado.estado === 'guardando' ? (
+                    <span className="text-slate-500">Guardando…</span>
+                  ) : estudioId ? (
+                    <span className="flex items-center gap-1 text-emerald-700">
+                      <CloudCheck size={15} />
+                      {estadoEstudio === 'terminado' ? 'Estudio terminado' : 'Estudio en curso'} · guardado
+                      {guardado.hora && ` ${guardado.hora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`}
+                    </span>
+                  ) : (
+                    <span className="text-slate-500">Se guardará automáticamente al ingresar datos.</span>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:flex gap-2 shrink-0">
+                <button onClick={() => irA('estudios')} className="flex items-center justify-center gap-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-3 rounded-md">
+                  <FolderOpen size={14} /> Mis estudios
+                </button>
+                <button onClick={nuevoEstudio} className="flex items-center justify-center gap-1.5 text-xs border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium py-2 px-3 rounded-md">
+                  <FilePlus size={14} /> Nuevo estudio
+                </button>
+                {estudioId && (
+                  estadoEstudio === 'terminado' ? (
+                    <button onClick={() => setEstadoEstudio('en_curso')} className="flex items-center justify-center gap-1.5 text-xs border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium py-2 px-3 rounded-md">
+                      <RotateCcw size={14} /> Reabrir
+                    </button>
+                  ) : (
+                    <button onClick={() => setEstadoEstudio('terminado')} className="flex items-center justify-center gap-1.5 text-xs border border-emerald-300 hover:bg-emerald-50 text-emerald-700 font-medium py-2 px-3 rounded-md">
+                      <CheckCircle2 size={14} /> Marcar terminado
+                    </button>
+                  )
+                )}
+                <button onClick={salir} className="flex items-center justify-center gap-1.5 text-xs border border-slate-300 hover:bg-slate-50 text-slate-500 font-medium py-2 px-3 rounded-md">
+                  <LogOut size={14} /> Cerrar sesión
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
